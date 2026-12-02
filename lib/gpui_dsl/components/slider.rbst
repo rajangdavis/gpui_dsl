@@ -1,0 +1,36 @@
+# The `slider` element, as a component (it replaced the hand-written slider.rs). Oat's range input: an 8px track,
+# fully rounded, in the track color, with a 20px round thumb. Pressing or dragging on it emits the value under the
+# mouse, in min..=max; `slider bind: :volume, min: 0, max: 100` writes that to the field and shows the field.
+# An app can declare its own `component :Slider` to replace this one.
+component :Slider do
+  prop :value, :i64
+  prop :min, :i64, default: 0
+  prop :max, :i64, default: 100
+  prop :track, :i64, default: 0x27272a
+  prop :thumb, :i64, default: 0xe5e5e5
+  emits :i64
+  role :slider
+
+  on_mouse_down do |x|
+    pick x
+  end
+
+  # Once pressed, the slider has the drag: past either end it holds at min or max, wherever the mouse goes.
+  on_drag do |x|
+    pick x
+  end
+
+  # The value under x: the thumb's center runs from 10px to width - 10px.
+  on :pick do |x|
+    if width > 20.0 && max > min
+      v = min + (((x - 10.0) / (width - 20.0)).clamp(0.0, 1.0) * (max - min).to_f).round
+      emit v if v != value
+    end
+  end
+
+  row :w_full, :items_center, :cursor_pointer, h: 20 do
+    div :w_full, h: 8, rounded: :full, bg: track
+    div :absolute, top: 0, size: 20, rounded: :full, bg: thumb,
+                   left: ((width - 20.0).max(0.0) * (value.clamp(min, max) - min).to_f / (max - min).max(1).to_f).round
+  end
+end

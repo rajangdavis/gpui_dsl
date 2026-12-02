@@ -1,0 +1,26 @@
+# typed: true
+mcp "notes", version: "0.1.0", instructions: "Greets by name" do
+  params :GreetParams do
+    field :name, :string, description: "who to greet"
+    field :times, :i64, min: 1, description: "a number to say with the greeting"
+  end
+
+  tool :greet, params: :GreetParams, description: "A greeting for the name", read_only: true do
+    body do |name, times|
+      "hello #{name} #{times}"
+    end
+  end
+
+  params :TagParams do
+    field :names, :string_list, description: "the names to tag"
+    field :counts, :i64_list, description: "a number for each name"
+  end
+
+  tool :tag, params: :TagParams, description: "Tags the names", read_only: true do
+    body do |names, counts|
+      "tagged #{names.join(",")} #{counts.length}"
+    end
+  end
+
+  transport :http, port: 7411
+end

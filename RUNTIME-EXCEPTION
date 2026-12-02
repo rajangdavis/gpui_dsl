@@ -1,0 +1,15 @@
+gpui_dsl runtime exception
+
+gpui_dsl is licensed under the GNU Affero General Public License, version 3 only (see LICENSE). As an additional
+permission under section 7 of that license:
+
+You may use, copy, modify and distribute the output of gpui_dsl under terms of your choice, without the
+requirements of the GNU Affero General Public License. The output is the files gpui_dsl writes when it compiles
+your .rbst source: the generated cargo workspace (its state, store, view and app crates), including the runtime
+code gpui_dsl copies into it, such as the state crate's rt.rs and the store crate's text_input.rs.
+
+This permission covers only that output. gpui_dsl itself (its compiler, command line, tests and the copies of its
+runtime in this repository) remains under the GNU Affero General Public License, and so do changes you make to it.
+
+Code the output carries from other projects keeps its own license: text_input.rs is adapted from gpui 0.2.2's
+examples/input.rs, licensed under the Apache License 2.0, and keeps that notice.

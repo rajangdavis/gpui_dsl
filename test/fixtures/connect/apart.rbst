@@ -1,0 +1,10 @@
+# The window of app.rbst with its MCP server running elsewhere: `serve` does not name `notes`, so the binary has the
+# server's client and not the server. test/test_compose.rb reads what is written for it.
+compose :desk do
+  part :notes, dsl: :mcp
+  part :board, dsl: :ui, crate: :gpui
+  output :binary do
+    entry :board
+    connect :board, to: :notes, over: :mcp
+  end
+end

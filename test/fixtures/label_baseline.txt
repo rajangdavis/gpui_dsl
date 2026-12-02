@@ -1,0 +1,2 @@
+# label/role gaps that existed on 2026-11-14; this list may only shrink
+inbox.rbst:view:Sidebar:3:text_input

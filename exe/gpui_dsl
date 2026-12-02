@@ -1,0 +1,111 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+$LOAD_PATH.unshift File.expand_path("../lib", __dir__)
+require "optparse"
+require "gpui_dsl"
+
+# gpui_dsl check FILE.rbst            validate only; write nothing
+# gpui_dsl emit  FILE.rbst [-o DIR]   write the cargo workspace (unchanged files are left alone)
+# gpui_dsl build FILE.rbst [-o DIR]   emit, then cargo build
+# gpui_dsl run   FILE.rbst [-o DIR]   emit, then cargo run
+# gpui_dsl test  FILE.rbst [-o DIR]   emit, then check every law (cargo test on the state crate, headless)
+# gpui_dsl bench FILE.rbst [-o DIR]   emit, then measure every `bench` block (release build; state and headless window)
+# gpui_dsl dev   FILE.rbst [-o DIR]   build once with --dev, run it with GPUI_DSL_DEV=1, send each saved view as a frame;
+#                                        a change outside view bodies rebuilds and restarts; so does a saved
+#                                        change to gpui_dsl itself (lib/ or this file), which reloads `dev` first
+# gpui_dsl lsp                       the language server: LSP on stdin and stdout, nothing else on stdout
+# --dev (with emit, build or run): also expose the state, actions, bindings and components by name, and start with the dev
+# root view when GPUI_DSL_DEV=1, for the dev host.
+# Exit codes: 0 ok, 1 check failed, 2 usage, 3 cargo failed.
+SUBCOMMANDS = %w[check emit build run test bench dev].freeze
+
+if ARGV == ["lsp"]
+  require "gpui_dsl/lsp/server"
+  GpuiDsl::Lsp::Server.new($stdin, $stdout).run
+  exit
+end
+
+cmd = SUBCOMMANDS.include?(ARGV.first) ? ARGV.shift : nil
+out = nil
+dev = false
+parser = OptionParser.new do |o|
+  o.banner = "usage: gpui_dsl {check|emit|build|run|test|bench} FILE.rbst [-o DIR] [--dev]"
+  o.on("-o", "--out DIR", "workspace directory (default build/NAME)") { |v| out = v }
+  o.on("--dev", "also write the by-name reflection the dev host uses") { dev = true }
+  o.on("--version", "print the gpui_dsl version") { puts "gpui_dsl #{GpuiDsl::VERSION}"; exit }
+end
+begin
+  parser.parse!
+rescue OptionParser::ParseError => e
+  warn "gpui_dsl: #{e.message}\n#{parser}"
+  exit 2
+end
+file = ARGV.shift
+unless cmd && file && ARGV.empty?
+  warn parser.to_s
+  exit 2
+end
+
+if cmd == "dev"
+  begin
+    exit GpuiDsl::DevServer.new(file, out: out).run
+  rescue GpuiDsl::CompileError, GpuiDsl::DevLower::Error => e
+    warn e.message
+    exit 1
+  end
+end
+
+begin
+  program = GpuiDsl.compile(file)
+rescue GpuiDsl::CompileError => e
+  warn e.message
+  exit 1
+end
+
+app = program.app
+if cmd == "bench" && program.benches.empty?
+  warn "#{file}: no `bench` blocks to measure"
+  exit 1
+end
+if cmd == "check"
+  puts "#{file}: ok (#{app.views.size} views, #{app.actions.size} actions, #{app.slots.size} state slots)"
+  exit 0
+end
+
+out ||= File.join("build", app.name)
+emitter = GpuiDsl::Emitter.new(program, file, dev: dev)
+written = emitter.write(out)
+puts "#{out}: #{written.empty? ? 'unchanged' : "wrote #{written.join(', ')}"}"
+exit 0 if cmd == "emit"
+
+# Builds use exactly the vetted dependency set (lib/gpui_dsl/vetted/Cargo.lock).
+begin
+  emitter.pin(out)
+rescue GpuiDsl::CompileError => e
+  warn e.message
+  exit 3
+end
+manifest = File.join(out, "Cargo.toml")
+# GPUI_DSL_TIMINGS=1: `build` and `run` pass cargo --timings and print the slowest crates (`dev: ` first under --dev).
+timed = ENV["GPUI_DSL_TIMINGS"] == "1" && %w[build run].include?(cmd)
+timings = timed ? ["--timings"] : []
+started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+ok = case cmd
+     when "build" then system("cargo", "build", *timings, "--locked", "--manifest-path", manifest)
+     when "test"
+       # The state laws (headless), then the window laws (gpui's test platform, in the bench crate).
+       system("cargo", "test", "--locked", "--manifest-path", manifest, "-p", "#{app.name}_state") &&
+         (program.window_laws.empty? || system("cargo", "test", "--locked", "--manifest-path", manifest, "-p", "#{app.name}_bench"))
+     when "bench" then system("cargo", "run", "--release", "--locked", "--manifest-path", manifest, "-p", "#{app.name}_bench")
+     else system("cargo", "run", *timings, "--locked", "--manifest-path", manifest, "-p", app.name)
+     end
+
+if timed
+  elapsed = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000
+  found = GpuiDsl::BuildTimings.slowest(ENV["CARGO_TARGET_DIR"] || File.join(out, "target"))
+  detail = found ? " slowest: #{found[0]} (#{found[1]})" : " (no cargo timing report found)"
+  puts "#{dev ? 'dev: ' : ''}build #{format('%.0fms', elapsed)}#{detail}"
+end
+
+exit(ok ? 0 : 3)

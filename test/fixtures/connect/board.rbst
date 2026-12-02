@@ -1,0 +1,32 @@
+# The window of the connect fixture: a button asks the part `notes` for a greeting and shows its answer, or the
+# message when the call fails.
+ui "board" do
+  state do
+    field :shown, :string, default: ""
+  end
+
+  action :ask do
+    Notes.greet("raj", 2, then: :show, fail: :show)
+  end
+
+  action :ask_quietly do
+    Notes.greet("raj", 3, then: :show)
+  end
+
+  action :tag do
+    Notes.tag(["raj", @shown], [1, 2], then: :show)
+  end
+
+  action :show, answer: :string do
+    @shown = answer
+  end
+
+  view :Board do
+    column :size_full, p: 4, gap: 2 do
+      button "Ask", on_click: :ask
+      text @shown
+    end
+  end
+
+  window :Board, title: "Board", width: 320, height: 200
+end

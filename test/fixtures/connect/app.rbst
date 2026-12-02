@@ -1,0 +1,11 @@
+# A gpui window connected to an MCP server in the same binary: the server's tool is a call in the window's actions
+# (`Notes.greet(...)`). test/test_compose.rb reads what is written for it.
+compose :desk do
+  part :notes, dsl: :mcp
+  part :board, dsl: :ui, crate: :gpui
+  output :binary do
+    serve :notes
+    entry :board
+    connect :board, to: :notes, over: :mcp
+  end
+end

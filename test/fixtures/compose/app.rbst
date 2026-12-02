@@ -1,0 +1,9 @@
+# The themes example (a gpui window) and a clap command in one binary: `studio` opens the window, `studio calc add 1 2`
+# runs the command. test/test_compose.rb builds it.
+compose :studio do
+  part :editor, "../../../examples/themes.rbst", dsl: :ui, crate: :gpui
+  part :calc, dsl: :cli
+  output :binary do
+    entry :editor
+  end
+end

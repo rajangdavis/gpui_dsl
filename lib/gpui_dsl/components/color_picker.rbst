@@ -1,0 +1,137 @@
+# The `color_picker` element, as a component (it replaced the hand-written color_picker.rs). A swatch that opens a
+# popup like a browser's color input: a saturation/brightness square over the current hue, and a hue strip;
+# dragging in either emits the color. `color_picker bind: :primary` shows the field and writes it.
+#
+# `against: [[:background, 4.5, "background"], ...]`: colors this one is read against and the WCAG ratio each pair
+# needs. The square dims the colors that miss one, the popup reads out each ratio, and the swatch is outlined in
+# red while one is missed.
+component :ColorPicker do
+  prop :value, :i64
+  prop :against, [:i64, :f64, :string], default: []
+  # `invert_too: true`: a pair must also keep its contrast with both colors inverted (the theme editor's Invert).
+  prop :invert_too, :bool, default: false
+  emits :i64
+  role :group
+
+  state :open, :bool
+  state :drag, :i64          # 0: none, 1: the square, 2: the hue strip
+  # The picker's own hue, saturation and brightness, kept while it drags (a gray has no hue, black no saturation),
+  # and the color it last emitted: a value different from that was set elsewhere, and is read afresh.
+  state :hue_held, :f64
+  state :sat, :f64
+  state :val, :f64
+  state :last, :i64, default: -1
+
+  computed :shown_hue, :f64 do
+    value != @last && saturation(value) > 0.0 && brightness(value) > 0.0 ? hue(value) : @hue_held
+  end
+  computed :shown_sat, :f64 do
+    value != @last ? saturation(value) : @sat
+  end
+  computed :shown_val, :f64 do
+    value != @last ? brightness(value) : @val
+  end
+  computed :passes, :bool do
+    against.all? { |c, min| contrast(value, c) >= min && (!invert_too || contrast(invert(value), invert(c)) >= min) }
+  end
+
+  on_mouse_down do
+    @open = true
+  end
+
+  on :grab_square do |x, y|
+    @drag = 1
+    drag_to x, y, true
+  end
+
+  on :grab_hue do |x, y|
+    @drag = 2
+    drag_to x, y, true
+  end
+
+  on :release do
+    @drag = 0
+  end
+
+  # Take a value set elsewhere as the starting point, then move by the mouse.
+  on :drag_to do |x, y, pressed|
+    @drag = 0 unless pressed
+    if value != @last
+      @hue_held = shown_hue
+      @sat = saturation(value)
+      @val = brightness(value)
+      @last = value
+    end
+    if @drag == 1 && width(:square) > 0.0 && height(:square) > 0.0
+      @sat = ((x - left(:square)) / width(:square)).clamp(0.0, 1.0)
+      @val = 1.0 - ((y - top(:square)) / height(:square)).clamp(0.0, 1.0)
+      @last = hsv(@hue_held, @sat, @val)
+      emit @last
+    end
+    if @drag == 2 && width(:strip) > 0.0
+      @hue_held = ((x - left(:strip)) / width(:strip)).clamp(0.0, 1.0) * 360.0
+      @last = hsv(@hue_held, @sat, @val)
+      emit @last
+    end
+  end
+
+  div do
+    div :border_1, :cursor_pointer, size: 20, rounded: :sm, bg: value, border_color: (passes ? 0x52525b : 0xf4807b)
+    if @open
+      popup :border_1, close: :open, gap: 2, p: 2, bg: 0x18181b, border_color: 0x3f3f46, rounded: :md, shadow: :lg,
+                       on_mouse_move: :drag_to, on_mouse_up: :release do
+        # Saturation left to right, brightness top to bottom, over the current hue.
+        div :overflow_hidden, ref: :square, size: 200, rounded: :sm, on_mouse_down: :grab_square,
+                              gradient: { angle: 90, from: 0xffffff, to: hsv(shown_hue, 1.0, 1.0) } do
+          div :absolute, :size_full, gradient: { angle: 180, from: 0x000000, from_alpha: 0, to: 0x000000 }
+          # Dim the colors that miss a pair's minimum contrast: per column of saturation, the runs of brightness
+          # that fail, sampled on a 40 x 50 grid.
+          paint :absolute, :size_full do |w, h|
+            unless against.empty?
+              40.times do |i|
+                s = (i.to_f + 0.5) / 40.0
+                start = -1
+                51.times do |j|
+                  fail = false
+                  if j < 50
+                    v = 1.0 - (j.to_f + 0.5) / 50.0
+                    c = hsv(shown_hue, s, v)
+                    fail = !against.all? { |o, min| contrast(c, o) >= min && (!invert_too || contrast(invert(c), invert(o)) >= min) }
+                  end
+                  start = j if fail && start < 0
+                  if !fail && start >= 0
+                    rect i.to_f * w / 40.0, start.to_f * h / 50.0, w / 40.0, (j - start).to_f * h / 50.0, 0x000000, 60
+                    start = -1
+                  end
+                end
+              end
+            end
+          end
+          div :absolute, size: 12, rounded: :full, border: 2, border_color: 0xffffff,
+                         left: (shown_sat * 200.0 - 6.0).round, top: ((1.0 - shown_val) * 200.0 - 6.0).round
+        end
+        # The hue strip: six two-stop gradients, red to red.
+        row :overflow_hidden, ref: :strip, w: 200, h: 14, rounded: :sm, on_mouse_down: :grab_hue do
+          div :flex_1, :h_full, gradient: { angle: 90, from: hsv(0.0, 1.0, 1.0), to: hsv(60.0, 1.0, 1.0) }
+          div :flex_1, :h_full, gradient: { angle: 90, from: hsv(60.0, 1.0, 1.0), to: hsv(120.0, 1.0, 1.0) }
+          div :flex_1, :h_full, gradient: { angle: 90, from: hsv(120.0, 1.0, 1.0), to: hsv(180.0, 1.0, 1.0) }
+          div :flex_1, :h_full, gradient: { angle: 90, from: hsv(180.0, 1.0, 1.0), to: hsv(240.0, 1.0, 1.0) }
+          div :flex_1, :h_full, gradient: { angle: 90, from: hsv(240.0, 1.0, 1.0), to: hsv(300.0, 1.0, 1.0) }
+          div :flex_1, :h_full, gradient: { angle: 90, from: hsv(300.0, 1.0, 1.0), to: hsv(360.0, 1.0, 1.0) }
+          div :absolute, :h_full, top: 0, w: 6, rounded: :sm, border: 2, border_color: 0xffffff,
+                                  left: (shown_hue / 360.0 * 200.0 - 3.0).round
+        end
+        text "#" + value.to_s(16).rjust(6, "0"), text_size: :sm, color: 0xa1a1aa
+        # Each pair's contrast now, against its minimum (and inverted, with `invert_too`).
+        against.each do |c, min, name|
+          text "#{contrast(value, c) >= min ? "pass" : "fail"} #{contrast(value, c).round(1)}:1 on #{name} (needs #{min.round(1)})",
+               text_size: :xs, color: (contrast(value, c) >= min ? 0x6cc070 : 0xf4807b)
+          if invert_too
+            text "#{contrast(invert(value), invert(c)) >= min ? "pass" : "fail"} #{contrast(invert(value), invert(c)).round(1)}:1 inverted",
+                 text_size: :xs, color: (contrast(invert(value), invert(c)) >= min ? 0x6cc070 : 0xf4807b)
+          end
+        end
+      end
+    end
+  end
+end

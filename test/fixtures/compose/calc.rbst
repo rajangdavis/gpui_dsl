@@ -1,0 +1,17 @@
+# typed: true
+cli "calc", version: "0.1.0", about: "Integer calculator" do
+  args :Pair do
+    arg :a, :i64, help: "left operand", min: -1_000_000_000, max: 1_000_000_000
+    arg :b, :i64, help: "right operand", min: -1_000_000_000, max: 1_000_000_000
+  end
+
+  helper :add, args: %i[i64 i64], returns: :i64 do |a, b|
+    a + b
+  end
+
+  command :add, args: :Pair, about: "Add two integers" do
+    run do |a, b|
+      add(a, b).to_s
+    end
+  end
+end

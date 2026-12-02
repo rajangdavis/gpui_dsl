@@ -1,0 +1,8 @@
+# Cargo output: every generated workspace shares one target dir
+/target/
+
+# gpui_dsl output: generated workspaces
+/build/
+
+.DS_Store
+*.gem
